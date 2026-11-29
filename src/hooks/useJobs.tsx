@@ -10,6 +10,7 @@ import { ToastAction } from '@/components/ui/toast';
 import type { Job, JobApplication, JobStatus, JobType, ExperienceLevel, PositionType, ExperienceYearsRange, JobAssessmentConfig } from '@/types/jobs';
 import { parseJobAssessmentConfig } from '@/hooks/useJobAssessment';
 import { DEFAULT_CURRENCY } from '@/lib/indianLocale';
+import { mergeUpdatedJobIntoList } from '@/lib/jobCache';
 
 interface CreateJobData {
   title: string;
@@ -157,7 +158,10 @@ export function useJobs(options?: { summary?: boolean; reportList?: boolean }) {
       if (error) throw error;
       return result;
     },
-    onSuccess: () => {
+    onSuccess: (updatedJob) => {
+      queryClient.setQueriesData({ queryKey: ['jobs'] }, (cached) =>
+        mergeUpdatedJobIntoList(cached, updatedJob as Job),
+      );
       queryClient.invalidateQueries({ queryKey: ['jobs'] });
       toast({ title: 'Job updated successfully' });
     },
