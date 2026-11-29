@@ -46,12 +46,14 @@ interface ApplicantAuthContextType {
   user: User | null;
   session: Session | null;
   profile: ApplicantProfile | null;
+  profileError: Error | null;
   isLoading: boolean;
   isApplicant: boolean;
   signUp: (email: string, password: string, fullName: string, postAuthRedirect?: string) => Promise<{ error: Error | null }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
   ensureProfile: () => Promise<void>;
+  retryProfile: () => Promise<void>;
   updateProfile: (updates: Record<string, any>) => Promise<{ error: Error | null; skippedFields?: string[] }>;
 }
 
@@ -101,6 +103,7 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<ApplicantProfile | null>(null);
+  const [profileError, setProfileError] = useState<Error | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const profileUserIdRef = useRef<string | null>(null);
   const { toast } = useToast();
@@ -108,6 +111,7 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
 
   const applyProfile = (nextProfile: ApplicantProfile | null, userId?: string) => {
     setProfile(nextProfile);
+    setProfileError(null);
     syncApplicantProfile(!!nextProfile);
     markApplicantPortalSynced();
     profileUserIdRef.current = userId ?? nextProfile?.user_id ?? null;
@@ -122,7 +126,7 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
 
     if (error) {
       console.error('Error fetching applicant profile:', error);
-      return null;
+      throw error;
     }
     return data as ApplicantProfile | null;
   };
@@ -192,7 +196,7 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
         })
       : {};
 
-    await supabase.from('applicant_profiles').insert({
+    const { error: insertError } = await supabase.from('applicant_profiles').insert({
       user_id: authUser.id,
       email,
       full_name: (enrichment.full_name as string | undefined) || candidateRow?.name || fullName,
@@ -206,8 +210,32 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
       education: (enrichment.education as unknown[] | undefined) ?? candidateRow?.education ?? undefined,
       skills: (enrichment.skills as string[] | undefined) ?? undefined,
     });
+    if (insertError) throw insertError;
     const newProfile = await fetchProfile(authUser.id);
     applyProfile(newProfile, authUser.id);
+  };
+
+  const handleProfileError = (error: unknown, userId: string) => {
+    const nextError = error instanceof Error ? error : new Error('Unable to load applicant profile');
+    console.error('Applicant profile bootstrap failed:', nextError);
+    setProfile(null);
+    setProfileError(nextError);
+    syncApplicantProfile(false);
+    markApplicantPortalSynced();
+    profileUserIdRef.current = userId;
+  };
+
+  const loadProfileForUser = async (authUser: User) => {
+    try {
+      if (isApplicantPortalUserMetadata(authUser.user_metadata)) {
+        await ensureApplicantProfile(authUser);
+        return;
+      }
+      const nextProfile = await fetchProfile(authUser.id);
+      applyProfile(nextProfile, authUser.id);
+    } catch (error) {
+      handleProfileError(error, authUser.id);
+    }
   };
 
   useEffect(() => {
@@ -228,10 +256,6 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
           const userId = currentSession.user.id;
           const sameUser = profileUserIdRef.current === userId;
 
-          if (event === 'SIGNED_IN' && isApplicantPortalUserMetadata(currentSession.user.user_metadata)) {
-            void ensureApplicantProfile(currentSession.user);
-          }
-
           if ((event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') && sameUser) {
             if (event === 'INITIAL_SESSION') {
               finishSessionBootstrap();
@@ -240,13 +264,12 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
           }
 
           setTimeout(() => {
-            void fetchProfile(userId).then((p) => {
-              applyProfile(p, userId);
-            });
+            void loadProfileForUser(currentSession.user);
           }, 0);
         } else {
           profileUserIdRef.current = null;
           setProfile(null);
+          setProfileError(null);
           syncApplicantProfile(false);
           markApplicantPortalSynced();
         }
@@ -313,7 +336,17 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
 
   const ensureProfile = async () => {
     if (!user) return;
-    await ensureApplicantProfile(user);
+    try {
+      await ensureApplicantProfile(user);
+    } catch (error) {
+      handleProfileError(error, user.id);
+    }
+  };
+
+  const retryProfile = async () => {
+    if (!user) return;
+    setProfileError(null);
+    await loadProfileForUser(user);
   };
 
   const updateProfile = async (updates: Record<string, any>) => {
@@ -401,8 +434,18 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
       return { error: error as Error, skippedFields };
     }
 
-    const updated = await fetchProfile(user.id);
-    applyProfile(updated, user.id);
+    try {
+      const updated = await fetchProfile(user.id);
+      applyProfile(updated, user.id);
+    } catch (profileFetchError) {
+      handleProfileError(profileFetchError, user.id);
+      return {
+        error: profileFetchError instanceof Error
+          ? profileFetchError
+          : new Error('Profile saved, but the updated profile could not be loaded'),
+        skippedFields,
+      };
+    }
 
     return { error: null, skippedFields };
   };
@@ -411,12 +454,14 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
     user,
     session,
     profile,
+    profileError,
     isLoading,
     isApplicant: !!profile,
     signUp,
     signIn,
     signOut,
     ensureProfile,
+    retryProfile,
     updateProfile,
   };
 

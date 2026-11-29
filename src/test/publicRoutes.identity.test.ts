@@ -5,6 +5,7 @@ import {
   isInternalStaffRole,
   isPendingStaffApproval,
   staffEmailRedirectUrl,
+  getApplicantRouteState,
 } from '@/lib/publicRoutes';
 
 describe('staffEmailRedirectUrl', () => {
@@ -18,6 +19,42 @@ describe('staffEmailRedirectUrl', () => {
     expect(staffEmailRedirectUrl('http://localhost:5173/')).toBe(
       'http://localhost:5173/auth?verified=1',
     );
+  });
+});
+
+describe('applicant route state', () => {
+  const base = {
+    identityPending: false,
+    hasUser: true,
+    isStaff: false,
+    isApplicant: true,
+    hasApplicantMetadata: true,
+  };
+
+  it('renders an authenticated applicant', () => {
+    expect(getApplicantRouteState(base)).toBe('render');
+  });
+
+  it('allows applicant metadata through when profile loading failed', () => {
+    expect(getApplicantRouteState({
+      ...base,
+      isApplicant: false,
+      hasApplicantMetadata: true,
+    })).toBe('render');
+  });
+
+  it('keeps unresolved identity in a visible loading state', () => {
+    expect(getApplicantRouteState({ ...base, identityPending: true })).toBe('loading');
+  });
+
+  it('routes unauthenticated, staff, and unclassified accounts explicitly', () => {
+    expect(getApplicantRouteState({ ...base, hasUser: false })).toBe('login');
+    expect(getApplicantRouteState({ ...base, isStaff: true })).toBe('staff');
+    expect(getApplicantRouteState({
+      ...base,
+      isApplicant: false,
+      hasApplicantMetadata: false,
+    })).toBe('pending-approval');
   });
 });
 

@@ -2,7 +2,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createAppQueryClient } from "@/lib/queryClient";
 import { BrowserRouter, Routes, Route, useLocation, useNavigate } from "react-router";
 import { supabase } from "@/integrations/supabase/client";
@@ -26,6 +26,7 @@ import ApplicantApplicationDetail from "./pages/ApplicantApplicationDetail";
 import ApplicantJobApplicationForm from "./pages/ApplicantJobApplicationForm";
 import ApplicantJobDetail from "./pages/ApplicantJobDetail";
 import ApplicantExam from "./pages/ApplicantExam";
+import { ApplicantPortalErrorBoundary } from "@/components/applicant/ApplicantPortalErrorBoundary";
 import Settings from "./pages/Settings";
 import Hiring, { HiringLegacyRedirect } from "./pages/Hiring";
 import InterviewCalendar from "./pages/InterviewCalendar";
@@ -123,6 +124,14 @@ function ConnectivityBar() {
   );
 }
 
+function ApplicantPage({ children }: { children: ReactNode }) {
+  return (
+    <ApplicantPortalErrorBoundary>
+      <ApplicantRoute>{children}</ApplicantRoute>
+    </ApplicantPortalErrorBoundary>
+  );
+}
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <BrandThemeProvider>
@@ -183,12 +192,12 @@ const App = () => (
               <Route path="/exam" element={<CandidatePortal />} />
               {/* Applicant portal - OTP login for applicants */}
               <Route path="/applicant/login" element={<ApplicantLogin />} />
-              <Route path="/applicant" element={<ApplicantRoute><ApplicantDashboard /></ApplicantRoute>} />
-              <Route path="/applicant/dashboard" element={<ApplicantRoute><ApplicantDashboard /></ApplicantRoute>} />
-              <Route path="/applicant/profile" element={<ApplicantRoute><ApplicantProfile /></ApplicantRoute>} />
-              <Route path="/applicant/applications/:id" element={<ApplicantRoute><ApplicantApplicationDetail /></ApplicantRoute>} />
-              <Route path="/applicant/applications/:id/form" element={<ApplicantRoute><ApplicantJobApplicationForm /></ApplicantRoute>} />
-              <Route path="/applicant/jobs/:id" element={<ApplicantRoute><ApplicantJobDetail /></ApplicantRoute>} />
+              <Route path="/applicant" element={<ApplicantPage><ApplicantDashboard /></ApplicantPage>} />
+              <Route path="/applicant/dashboard" element={<ApplicantPage><ApplicantDashboard /></ApplicantPage>} />
+              <Route path="/applicant/profile" element={<ApplicantPage><ApplicantProfile /></ApplicantPage>} />
+              <Route path="/applicant/applications/:id" element={<ApplicantPage><ApplicantApplicationDetail /></ApplicantPage>} />
+              <Route path="/applicant/applications/:id/form" element={<ApplicantPage><ApplicantJobApplicationForm /></ApplicantPage>} />
+              <Route path="/applicant/jobs/:id" element={<ApplicantPage><ApplicantJobDetail /></ApplicantPage>} />
               <Route path="/exam/:assessmentId" element={<ApplicantExam />} />
               {/* Public careers/jobs page - no auth required */}
               <Route path="/careers" element={<Careers />} />

@@ -13,6 +13,7 @@ import {
   isPendingStaffApproval,
   isStaffUser,
   isEmailSignupConfirmation,
+  getApplicantRouteState,
   staffEmailRedirectUrl,
 } from '@/lib/publicRoutes';
 import { generateMfaFriendlyName } from '@/lib/mfaEnroll';
@@ -539,28 +540,46 @@ export function ProtectedRoute({ children }: { children?: ReactNode }) {
 export function ApplicantRoute({ children }: { children: ReactNode }) {
   const { user, loading, isStaff, isApplicant, identityResolved, applicantPortalSynced } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isApplicantPortalUser = isApplicantPortalUserMetadata(user?.user_metadata);
 
   const identityPending =
     loading ||
     (user && !identityResolved) ||
     (user && identityResolved && isApplicant && !applicantPortalSynced);
-  const confirmedStaff = !identityPending && !!user && isStaff;
+  const routeState = getApplicantRouteState({
+    identityPending: !!identityPending,
+    hasUser: !!user,
+    isStaff,
+    isApplicant,
+    hasApplicantMetadata: isApplicantPortalUser,
+  });
 
   useEffect(() => {
-    if (confirmedStaff) {
-      navigate('/', { replace: true });
+    if (routeState === 'loading' || routeState === 'render') return;
+
+    if (routeState === 'login') {
+      const redirect = `${location.pathname}${location.search}`;
+      navigate(`/applicant/login?redirect=${encodeURIComponent(redirect)}`, { replace: true });
+      return;
     }
-  }, [confirmedStaff, navigate]);
 
-  if (identityPending) {
-    return <LoadingScreen />;
-  }
+    if (routeState === 'staff') {
+      navigate('/', { replace: true });
+      return;
+    }
 
-  if (confirmedStaff) {
-    return null;
-  }
+    if (routeState === 'pending-approval') {
+      navigate('/auth?pending=approval', { replace: true });
+    }
+  }, [
+    location.pathname,
+    location.search,
+    navigate,
+    routeState,
+  ]);
 
-  if (user && !isApplicant) {
+  if (routeState !== 'render') {
     return <LoadingScreen />;
   }
 

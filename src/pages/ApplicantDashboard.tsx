@@ -328,7 +328,15 @@ export default function ApplicantDashboard() {
   const activeTab = APPLICANT_TABS.includes(tabParam as typeof APPLICANT_TABS[number])
     ? (tabParam as typeof APPLICANT_TABS[number])
     : 'profile';
-  const { user, profile, isLoading: authLoading, signOut, updateProfile } = useApplicantAuth();
+  const {
+    user,
+    profile,
+    profileError,
+    isLoading: authLoading,
+    signOut,
+    updateProfile,
+    retryProfile,
+  } = useApplicantAuth();
   const { data: applications = [], isLoading: appsLoading } = useApplicantApplications();
   const { data: assessments = [], isLoading: assessmentsLoading } = useApplicantAssessments();
   const startAssessment = useStartAssessment();
@@ -393,7 +401,13 @@ export default function ApplicantDashboard() {
     );
   }
 
-  if (!user) return null;
+  if (!user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
 
   const profileIncomplete = isProfileIncomplete(profile);
   const profileCompleteness = getProfileCompleteness(profile);
@@ -456,6 +470,25 @@ export default function ApplicantDashboard() {
             Track your applications and complete assessments from one place.
           </p>
         </div>
+
+        {profileError && (
+          <Card className="mb-6 border-destructive/40 bg-destructive/5" role="alert">
+            <CardContent className="flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
+                <div>
+                  <p className="font-medium">We couldn&apos;t load your applicant profile</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Your session is still active. Retry the profile request or sign out and back in.
+                  </p>
+                </div>
+              </div>
+              <Button variant="outline" className="shrink-0" onClick={() => void retryProfile()}>
+                Retry profile
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6 sm:mb-8">
           <DashboardStatCard
@@ -522,12 +555,19 @@ export default function ApplicantDashboard() {
 
           {/* Profile Tab */}
           <TabsContent value="profile">
-            {profile && (
+            {profile ? (
               <ApplicantProfileView
                 profile={profile}
                 onEdit={() => setIsProfileOpen(true)}
               />
-            )}
+            ) : !profileError ? (
+              <Card>
+                <CardContent className="flex items-center justify-center py-12 text-muted-foreground">
+                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                  Loading your profile…
+                </CardContent>
+              </Card>
+            ) : null}
           </TabsContent>
 
           {/* Applications Tab */}

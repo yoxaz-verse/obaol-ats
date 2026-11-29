@@ -102,6 +102,28 @@ export function isPendingStaffApproval(
   );
 }
 
+export type ApplicantRouteState = 'loading' | 'login' | 'staff' | 'pending-approval' | 'render';
+
+export function getApplicantRouteState({
+  identityPending,
+  hasUser,
+  isStaff,
+  isApplicant,
+  hasApplicantMetadata,
+}: {
+  identityPending: boolean;
+  hasUser: boolean;
+  isStaff: boolean;
+  isApplicant: boolean;
+  hasApplicantMetadata: boolean;
+}): ApplicantRouteState {
+  if (identityPending) return 'loading';
+  if (!hasUser) return 'login';
+  if (isStaff) return 'staff';
+  if (!isApplicant && !hasApplicantMetadata) return 'pending-approval';
+  return 'render';
+}
+
 /**
  * Applicant portal user — applicant_profiles row is the source of truth,
  * but any internal staff role (including interviewer) always wins so panel
