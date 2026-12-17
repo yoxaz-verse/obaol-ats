@@ -89,6 +89,9 @@ verify_jwt = false
 [functions.applicant-email-verification]
 verify_jwt = false
 
+[functions.report-portal-error]
+verify_jwt = false
+
 [functions.send-invitation-email]
 verify_jwt = false
 

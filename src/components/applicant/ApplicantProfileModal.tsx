@@ -54,6 +54,7 @@ import {
 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useComplianceSettings } from '@/hooks/useSystemConfig';
+import { ApplicantAvatarUpload } from '@/components/applicant/ApplicantAvatarUpload';
 
 interface ApplicantProfileModalProps {
   open: boolean;

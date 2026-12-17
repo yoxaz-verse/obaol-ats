@@ -13,6 +13,7 @@ import {
 import { normalizeApplicantEmail, applicantEmailIlikePattern } from '@/lib/applicantApplicationEligibility';
 import { applicantEmailRedirectUrl, isApplicantPortalUserMetadata } from '@/lib/publicRoutes';
 import { createApplicantSupportReference } from '@/lib/applicantVerification';
+import { reportPortalError } from '@/lib/portalErrorReporting';
 
 export interface ApplicantProfile {
   id: string;
@@ -227,6 +228,12 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
     const nextError = error instanceof Error ? error : new Error('Unable to load applicant profile');
     const reference = createApplicantSupportReference();
     console.error('Applicant profile bootstrap failed:', { reference, error: nextError });
+    void reportPortalError({
+      reference,
+      route: window.location.pathname,
+      message: nextError.message,
+      stack: nextError.stack,
+    });
     setProfile(null);
     setProfileError(nextError);
     setProfileErrorReference(reference);

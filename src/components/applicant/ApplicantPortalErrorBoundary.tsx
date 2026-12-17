@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useApplicantAuth } from '@/hooks/useApplicantAuth';
 import { createApplicantSupportReference } from '@/lib/applicantVerification';
+import { reportPortalError } from '@/lib/portalErrorReporting';
 
 interface BoundaryProps {
   children: ReactNode;
@@ -30,6 +31,15 @@ class ApplicantPortalErrorBoundaryImpl extends Component<BoundaryProps, Boundary
       error,
       componentStack: info.componentStack,
     });
+    if (this.state.reference) {
+      void reportPortalError({
+        reference: this.state.reference,
+        route: window.location.pathname,
+        message: error.message,
+        stack: error.stack,
+        componentStack: info.componentStack ?? undefined,
+      });
+    }
   }
 
   render() {
