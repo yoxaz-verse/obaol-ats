@@ -15,6 +15,11 @@ additional_redirect_urls = [
   "http://localhost:5173/applicant/dashboard",
 ]
 
+[auth.email]
+# Applicants may use the full portal before verifying their address. Verification remains
+# available for trust and account recovery, but it must not gate sign-in.
+enable_confirmations = false
+
 # Auth email templates
 # Restart local Supabase after template changes:
 # supabase stop && supabase start

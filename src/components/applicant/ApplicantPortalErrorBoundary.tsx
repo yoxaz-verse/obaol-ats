@@ -4,25 +4,32 @@ import { AlertTriangle, LogOut, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useApplicantAuth } from '@/hooks/useApplicantAuth';
+import { createApplicantSupportReference } from '@/lib/applicantVerification';
 
 interface BoundaryProps {
   children: ReactNode;
   onSignOut: () => Promise<void>;
+  onRetry: () => Promise<void>;
 }
 
 interface BoundaryState {
   error: Error | null;
+  reference: string | null;
 }
 
 class ApplicantPortalErrorBoundaryImpl extends Component<BoundaryProps, BoundaryState> {
-  state: BoundaryState = { error: null };
+  state: BoundaryState = { error: null, reference: null };
 
   static getDerivedStateFromError(error: Error): BoundaryState {
-    return { error };
+    return { error, reference: createApplicantSupportReference() };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('Applicant portal render failed:', error, info.componentStack);
+    console.error('Applicant portal render failed:', {
+      reference: this.state.reference,
+      error,
+      componentStack: info.componentStack,
+    });
   }
 
   render() {
@@ -41,10 +48,13 @@ class ApplicantPortalErrorBoundaryImpl extends Component<BoundaryProps, Boundary
             <p className="text-sm text-muted-foreground">
               Your account is still signed in. Reload the page to try again, or sign out and start a new session.
             </p>
+            <p className="mt-3 text-xs text-muted-foreground">
+              Support reference: <span className="font-mono font-medium">{this.state.reference}</span>
+            </p>
             <div className="mt-6 flex flex-col gap-2 sm:flex-row">
-              <Button onClick={() => window.location.reload()}>
+              <Button onClick={() => void this.props.onRetry().then(() => this.setState({ error: null, reference: null }))}>
                 <RefreshCw className="mr-2 h-4 w-4" />
-                Reload page
+                Retry
               </Button>
               <Button variant="outline" onClick={() => void this.props.onSignOut()}>
                 <LogOut className="mr-2 h-4 w-4" />
@@ -61,7 +71,7 @@ class ApplicantPortalErrorBoundaryImpl extends Component<BoundaryProps, Boundary
 export function ApplicantPortalErrorBoundary({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { signOut } = useApplicantAuth();
+  const { signOut, retryProfile } = useApplicantAuth();
 
   const handleSignOut = async () => {
     await signOut();
@@ -72,6 +82,7 @@ export function ApplicantPortalErrorBoundary({ children }: { children: ReactNode
     <ApplicantPortalErrorBoundaryImpl
       key={`${location.pathname}${location.search}`}
       onSignOut={handleSignOut}
+      onRetry={retryProfile}
     >
       {children}
     </ApplicantPortalErrorBoundaryImpl>

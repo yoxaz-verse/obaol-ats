@@ -12,6 +12,7 @@ import {
 } from '@/lib/applicantProfile';
 import { normalizeApplicantEmail, applicantEmailIlikePattern } from '@/lib/applicantApplicationEligibility';
 import { applicantEmailRedirectUrl, isApplicantPortalUserMetadata } from '@/lib/publicRoutes';
+import { createApplicantSupportReference, isApplicantEmailVerified } from '@/lib/applicantVerification';
 
 export interface ApplicantProfile {
   id: string;
@@ -47,11 +48,14 @@ interface ApplicantAuthContextType {
   session: Session | null;
   profile: ApplicantProfile | null;
   profileError: Error | null;
+  profileErrorReference: string | null;
   isLoading: boolean;
   isApplicant: boolean;
-  signUp: (email: string, password: string, fullName: string, postAuthRedirect?: string) => Promise<{ error: Error | null }>;
+  emailVerified: boolean;
+  signUp: (email: string, password: string, fullName: string, postAuthRedirect?: string) => Promise<{ error: Error | null; sessionCreated: boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
+  resendVerification: () => Promise<{ error: Error | null }>;
   ensureProfile: () => Promise<void>;
   retryProfile: () => Promise<void>;
   updateProfile: (updates: Record<string, any>) => Promise<{ error: Error | null; skippedFields?: string[] }>;
@@ -104,6 +108,7 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<ApplicantProfile | null>(null);
   const [profileError, setProfileError] = useState<Error | null>(null);
+  const [profileErrorReference, setProfileErrorReference] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const profileUserIdRef = useRef<string | null>(null);
   const { toast } = useToast();
@@ -112,6 +117,7 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
   const applyProfile = (nextProfile: ApplicantProfile | null, userId?: string) => {
     setProfile(nextProfile);
     setProfileError(null);
+    setProfileErrorReference(null);
     syncApplicantProfile(!!nextProfile);
     markApplicantPortalSynced();
     profileUserIdRef.current = userId ?? nextProfile?.user_id ?? null;
@@ -196,7 +202,7 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
         })
       : {};
 
-    const { error: insertError } = await supabase.from('applicant_profiles').insert({
+    const { error: insertError } = await supabase.from('applicant_profiles').upsert({
       user_id: authUser.id,
       email,
       full_name: (enrichment.full_name as string | undefined) || candidateRow?.name || fullName,
@@ -209,7 +215,7 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
       work_experience: (enrichment.work_experience as unknown[] | undefined) ?? candidateRow?.work_experience ?? undefined,
       education: (enrichment.education as unknown[] | undefined) ?? candidateRow?.education ?? undefined,
       skills: (enrichment.skills as string[] | undefined) ?? undefined,
-    });
+    }, { onConflict: 'user_id', ignoreDuplicates: true });
     if (insertError) throw insertError;
     const newProfile = await fetchProfile(authUser.id);
     applyProfile(newProfile, authUser.id);
@@ -217,9 +223,11 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
 
   const handleProfileError = (error: unknown, userId: string) => {
     const nextError = error instanceof Error ? error : new Error('Unable to load applicant profile');
-    console.error('Applicant profile bootstrap failed:', nextError);
+    const reference = createApplicantSupportReference();
+    console.error('Applicant profile bootstrap failed:', { reference, error: nextError });
     setProfile(null);
     setProfileError(nextError);
+    setProfileErrorReference(reference);
     syncApplicantProfile(false);
     markApplicantPortalSynced();
     profileUserIdRef.current = userId;
@@ -270,6 +278,7 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
           profileUserIdRef.current = null;
           setProfile(null);
           setProfileError(null);
+          setProfileErrorReference(null);
           syncApplicantProfile(false);
           markApplicantPortalSynced();
         }
@@ -297,15 +306,15 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
         },
       });
 
-      if (error) return { error };
+      if (error) return { error, sessionCreated: false };
 
       if (data.user && data.session) {
         await ensureApplicantProfile(data.user, email);
       }
 
-      return { error: null };
+      return { error: null, sessionCreated: Boolean(data.session) };
     } catch (err) {
-      return { error: err as Error };
+      return { error: err as Error, sessionCreated: false };
     }
   };
 
@@ -329,9 +338,28 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
     profileUserIdRef.current = null;
     applyProfile(null);
+  };
+
+  const resendVerification = async () => {
+    const email = user?.email;
+    if (!email) return { error: new Error('No email address is available for this account') };
+
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email,
+        options: {
+          emailRedirectTo: applicantEmailRedirectUrl(window.location.origin),
+        },
+      });
+      return { error: error as Error | null };
+    } catch (error) {
+      return { error: error as Error };
+    }
   };
 
   const ensureProfile = async () => {
@@ -455,11 +483,14 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
     session,
     profile,
     profileError,
+    profileErrorReference,
     isLoading,
     isApplicant: !!profile,
+    emailVerified: isApplicantEmailVerified(user),
     signUp,
     signIn,
     signOut,
+    resendVerification,
     ensureProfile,
     retryProfile,
     updateProfile,

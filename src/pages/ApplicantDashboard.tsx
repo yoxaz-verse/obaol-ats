@@ -33,6 +33,8 @@ import {
   ChevronRight,
   UserPlus,
   Percent,
+  MailCheck,
+  X,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { ApplicantPortalHeader, useCompanyDisplayName } from '@/components/CompanyLogo';
@@ -47,6 +49,8 @@ import { getReferralShareCount } from '@/lib/jobShare';
 import { buildApplicantSkillCorpus } from '@/lib/jobMatchScore';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { useToast } from '@/hooks/use-toast';
+import { getVerificationResendLabel } from '@/lib/applicantVerification';
 
 const statusColors: Record<string, string> = {
   new: 'bg-blue-100 text-blue-800',
@@ -332,17 +336,24 @@ export default function ApplicantDashboard() {
     user,
     profile,
     profileError,
+    profileErrorReference,
     isLoading: authLoading,
+    emailVerified,
     signOut,
+    resendVerification,
     updateProfile,
     retryProfile,
   } = useApplicantAuth();
+  const { toast } = useToast();
   const { data: applications = [], isLoading: appsLoading } = useApplicantApplications();
   const { data: assessments = [], isLoading: assessmentsLoading } = useApplicantAssessments();
   const startAssessment = useStartAssessment();
   const updateProfileMutation = useApplicantUpdateProfile();
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [verificationBannerDismissed, setVerificationBannerDismissed] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [isResendingVerification, setIsResendingVerification] = useState(false);
   const [referralCount, setReferralCount] = useState(0);
   const [notificationPrefs, setNotificationPrefs] = useState<NotificationPrefs>(
     parseNotificationPrefs(null),
@@ -364,6 +375,14 @@ export default function ApplicantDashboard() {
     }
   }, [profile]);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((current) => Math.max(0, current - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
+
   const setActiveTab = (tab: typeof APPLICANT_TABS[number]) => {
     setSearchParams(tab === 'profile' ? {} : { tab });
   };
@@ -375,8 +394,38 @@ export default function ApplicantDashboard() {
   }, [user, authLoading, navigate]);
 
   const handleSignOut = async () => {
-    await signOut();
-    navigate('/applicant/login');
+    try {
+      await signOut();
+      navigate('/applicant/login');
+    } catch (error) {
+      toast({
+        title: 'Sign out failed',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (isResendingVerification || resendCooldown > 0) return;
+    setIsResendingVerification(true);
+    const { error } = await resendVerification();
+    setIsResendingVerification(false);
+
+    if (error) {
+      toast({
+        title: 'Verification email could not be sent',
+        description: error.message,
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setResendCooldown(60);
+    toast({
+      title: 'Verification email sent',
+      description: 'If the address is eligible, a new verification message will arrive shortly.',
+    });
   };
 
   const handleNotificationChange = async (key: keyof NotificationPrefs, value: boolean) => {
@@ -417,6 +466,39 @@ export default function ApplicantDashboard() {
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
+      {!emailVerified && !verificationBannerDismissed && (
+        <div className="border-b border-blue-200 bg-blue-50" role="status">
+          <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:px-6 lg:px-8">
+            <MailCheck className="h-5 w-5 shrink-0 text-blue-700" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-blue-950">Verify your email address</p>
+              <p className="text-sm text-blue-800">
+                You can use every applicant feature now. Verification helps protect and recover your account.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-blue-300 bg-white text-blue-900 hover:bg-blue-100"
+              disabled={isResendingVerification || resendCooldown > 0}
+              onClick={() => void handleResendVerification()}
+            >
+              {isResendingVerification && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {getVerificationResendLabel(resendCooldown)}
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="self-end text-blue-900 sm:self-auto"
+              aria-label="Dismiss verification reminder"
+              onClick={() => setVerificationBannerDismissed(true)}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Incomplete Profile Notice */}
       {profileIncomplete && (
         <div
@@ -481,6 +563,11 @@ export default function ApplicantDashboard() {
                   <p className="mt-1 text-sm text-muted-foreground">
                     Your session is still active. Retry the profile request or sign out and back in.
                   </p>
+                  {profileErrorReference && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Support reference: <span className="font-mono font-medium">{profileErrorReference}</span>
+                    </p>
+                  )}
                 </div>
               </div>
               <Button variant="outline" className="shrink-0" onClick={() => void retryProfile()}>

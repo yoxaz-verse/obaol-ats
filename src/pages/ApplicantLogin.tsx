@@ -100,7 +100,7 @@ export default function ApplicantLogin() {
     setIsLoading(true);
 
     if (mode === 'signup') {
-      const { error } = await signUp(
+      const { error, sessionCreated } = await signUp(
         email.trim().toLowerCase(),
         password,
         fullName.trim(),
@@ -113,11 +113,11 @@ export default function ApplicantLogin() {
         return;
       }
 
-      toast({ 
-        title: 'Account created!', 
-        description: 'Please check your email to verify your account before signing in.' 
+      toast({
+        title: 'Account created!',
+        description: 'You can use the applicant portal now. Please verify your email when the message arrives.',
       });
-      setMode('login');
+      if (!sessionCreated) setMode('login');
     } else {
       const { error } = await signIn(email.trim().toLowerCase(), password);
       setIsLoading(false);
