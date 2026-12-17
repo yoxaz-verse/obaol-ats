@@ -56,7 +56,7 @@ function verifyHookPayload(req: Request, payload: string): HookPayload {
 }
 
 async function dispatchAuthEmail(
-  supabase: ReturnType<typeof createClient>,
+  supabase: any,
   branding: Awaited<ReturnType<typeof getAuthBranding>>,
   recipient: string,
   actionType: AuthEmailActionType,

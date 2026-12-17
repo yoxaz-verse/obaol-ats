@@ -78,6 +78,8 @@ interface SmtpConfig {
   password: string;
 }
 
+type EmailChannel = "default" | "auth";
+
 function envFirst(...keys: string[]): string | undefined {
   for (const key of keys) {
     const value = Deno.env.get(key)?.trim();
@@ -86,10 +88,12 @@ function envFirst(...keys: string[]): string | undefined {
   return undefined;
 }
 
-function getSmtpConfig(): SmtpConfig | null {
+function getSmtpConfig(channel: EmailChannel = "default"): SmtpConfig | null {
   const host = envFirst("SES_SMTP_HOST", "SMTP_HOST");
-  const user = envFirst("SES_SMTP_USER", "SMTP_USER");
-  const password = envFirst("SES_SMTP_PASSWORD", "SMTP_PASS", "SMTP_PASSWORD");
+  const user = channel === "auth"
+    ? envFirst("SMTP_AUTH_USER", "SES_SMTP_USER", "SMTP_USER")
+    : envFirst("SES_SMTP_USER", "SMTP_USER", "SMTP_NOTIFY_USER");
+  const password = envFirst("SMTP_AUTH_PASSWORD", "SES_SMTP_PASSWORD", "SMTP_PASS", "SMTP_PASSWORD");
   if (!host || !user || !password) return null;
   const portRaw = envFirst("SES_SMTP_PORT", "SMTP_PORT") ?? "587";
   const port = Number.parseInt(portRaw, 10);
@@ -164,7 +168,7 @@ async function logDelivery(
     subject: entry.subject,
     template_type: entry.templateType,
     status: entry.status,
-    provider: "ses",
+    provider: envFirst("EMAIL_PROVIDER", "SMTP_PROVIDER") || "smtp",
     error_message: entry.errorMessage ?? null,
     metadata: entry.metadata ?? {},
   });
@@ -178,10 +182,11 @@ async function sendViaSmtp(options: {
   text?: string;
   replyTo?: string;
   calendar?: CalendarInvite;
+  channel?: EmailChannel;
 }): Promise<{ messageId?: string }> {
-  const smtp = getSmtpConfig();
+  const smtp = getSmtpConfig(options.channel);
   if (!smtp) {
-    throw new Error("SES SMTP not configured (SES_SMTP_HOST, SES_SMTP_USER, SES_SMTP_PASSWORD)");
+    throw new Error("SMTP is not configured for this email channel");
   }
 
   const transporter = nodemailer.createTransport({
@@ -236,6 +241,7 @@ async function dispatchEmail(
     from: string;
     replyTo?: string;
     calendar?: CalendarInvite;
+    channel?: EmailChannel;
   },
 ): Promise<SendEmailResult> {
   try {
@@ -247,6 +253,7 @@ async function dispatchEmail(
       text: params.text,
       replyTo: params.replyTo,
       calendar: params.calendar,
+      channel: params.channel,
     });
     await logDelivery(supabase, {
       recipient: params.to,
@@ -417,18 +424,20 @@ export async function sendAuthEmail({
 }): Promise<SendEmailResult> {
   const settings = await getEmailSettings(supabase);
   const companyName = await getCompanyName(supabase);
-  const from = resolveFromAddress(settings, companyName);
+  const authUser = envFirst("SMTP_AUTH_USER", "SES_SMTP_FROM", "EMAIL_FROM", "SMTP_ADMIN_EMAIL");
+  const authName = envFirst("SMTP_AUTH_FROM_NAME") || companyName;
+  const from = authUser ? `${authName} <${authUser}>` : resolveFromAddress(settings, companyName);
 
-  if (!getSmtpConfig()) {
+  if (!getSmtpConfig("auth")) {
     await logDelivery(supabase, {
       recipient: to,
       subject,
       templateType,
       status: "failed",
-      errorMessage: "SES SMTP not configured",
+      errorMessage: "Authentication SMTP not configured",
       metadata,
     });
-    return { success: false, status: "failed", error: "SES SMTP not configured" };
+    return { success: false, status: "failed", error: "Authentication SMTP not configured" };
   }
 
   return dispatchEmail(supabase, {
@@ -440,6 +449,7 @@ export async function sendAuthEmail({
     metadata,
     from,
     replyTo: settings.reply_to || undefined,
+    channel: "auth",
   });
 }
 

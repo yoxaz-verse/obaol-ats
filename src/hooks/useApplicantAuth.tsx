@@ -12,7 +12,7 @@ import {
 } from '@/lib/applicantProfile';
 import { normalizeApplicantEmail, applicantEmailIlikePattern } from '@/lib/applicantApplicationEligibility';
 import { applicantEmailRedirectUrl, isApplicantPortalUserMetadata } from '@/lib/publicRoutes';
-import { createApplicantSupportReference, isApplicantEmailVerified } from '@/lib/applicantVerification';
+import { createApplicantSupportReference } from '@/lib/applicantVerification';
 
 export interface ApplicantProfile {
   id: string;
@@ -39,6 +39,8 @@ export interface ApplicantProfile {
   documents: unknown[] | null;
   sensitive_data_consent_at: string | null;
   sensitive_data_consent_source: string | null;
+  email_verified_at: string | null;
+  email_verified_email: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -310,6 +312,14 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
 
       if (data.user && data.session) {
         await ensureApplicantProfile(data.user, email);
+        // Verification delivery is best-effort and must never block account creation.
+        void supabase.functions.invoke('applicant-email-verification', {
+          body: { action: 'issue' },
+        }).then(({ error: verificationError }) => {
+          if (verificationError) {
+            console.error('Applicant verification delivery deferred:', verificationError);
+          }
+        });
       }
 
       return { error: null, sessionCreated: Boolean(data.session) };
@@ -345,16 +355,11 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
   };
 
   const resendVerification = async () => {
-    const email = user?.email;
-    if (!email) return { error: new Error('No email address is available for this account') };
+    if (!user?.email) return { error: new Error('No email address is available for this account') };
 
     try {
-      const { error } = await supabase.auth.resend({
-        type: 'signup',
-        email,
-        options: {
-          emailRedirectTo: applicantEmailRedirectUrl(window.location.origin),
-        },
+      const { error } = await supabase.functions.invoke('applicant-email-verification', {
+        body: { action: 'resend' },
       });
       return { error: error as Error | null };
     } catch (error) {
@@ -486,7 +491,10 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
     profileErrorReference,
     isLoading,
     isApplicant: !!profile,
-    emailVerified: isApplicantEmailVerified(user),
+    emailVerified: Boolean(
+      profile?.email_verified_at &&
+      normalizeApplicantEmail(profile.email_verified_email ?? '') === normalizeApplicantEmail(user?.email ?? ''),
+    ),
     signUp,
     signIn,
     signOut,

@@ -86,6 +86,9 @@ verify_enabled = true
 [functions.send-auth-email]
 verify_jwt = false
 
+[functions.applicant-email-verification]
+verify_jwt = false
+
 [functions.send-invitation-email]
 verify_jwt = false
 

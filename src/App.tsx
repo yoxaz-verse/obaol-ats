@@ -21,6 +21,7 @@ import CandidatePortal from "./pages/CandidatePortal";
 import Careers from "./pages/Careers";
 import ApplicantLogin from "./pages/ApplicantLogin";
 import ApplicantDashboard from "./pages/ApplicantDashboard";
+import ApplicantVerifyEmail from "./pages/ApplicantVerifyEmail";
 import ApplicantProfile from "./pages/ApplicantProfile";
 import ApplicantApplicationDetail from "./pages/ApplicantApplicationDetail";
 import ApplicantJobApplicationForm from "./pages/ApplicantJobApplicationForm";
@@ -192,6 +193,7 @@ const App = () => (
               <Route path="/exam" element={<CandidatePortal />} />
               {/* Applicant portal - OTP login for applicants */}
               <Route path="/applicant/login" element={<ApplicantLogin />} />
+              <Route path="/applicant/verify-email" element={<ApplicantVerifyEmail />} />
               <Route path="/applicant" element={<ApplicantPage><ApplicantDashboard /></ApplicantPage>} />
               <Route path="/applicant/dashboard" element={<ApplicantPage><ApplicantDashboard /></ApplicantPage>} />
               <Route path="/applicant/profile" element={<ApplicantPage><ApplicantProfile /></ApplicantPage>} />
