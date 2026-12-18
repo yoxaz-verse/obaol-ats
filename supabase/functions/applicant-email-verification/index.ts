@@ -1,10 +1,12 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendAuthEmail } from "../_shared/email.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Max-Age": "86400",
 };
 
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
@@ -44,7 +46,7 @@ function verificationContent(link: string) {
 }
 
 async function issueVerification(
-  supabase: any,
+  supabase: SupabaseClient,
   userId: string,
   emailValue: string,
   options: { enforceCooldown: boolean; retryOf?: string; attemptCount?: number } = { enforceCooldown: true },
@@ -196,6 +198,14 @@ const handler = async (req: Request): Promise<Response> => {
   const result = await issueVerification(supabase, user.id, user.email, { enforceCooldown: body.action === "resend" });
   if ("error" in result) {
     const status = typeof result.status === "number" ? result.status : 500;
+    if (status === 429) {
+      return json({
+        success: false,
+        status: "cooldown",
+        error: result.error,
+        retry_after: result.retryAfter,
+      });
+    }
     return json({ error: result.error, retry_after: result.retryAfter }, status);
   }
   return json(result);

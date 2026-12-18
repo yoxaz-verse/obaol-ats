@@ -1,7 +1,7 @@
 import { Progress } from '@/components/ui/progress';
 import { CheckCircle, Circle } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { getProfileCompleteness, type ApplicantProfileData } from '@/lib/applicantProfile';
+import { getApplicationReadiness, type ApplicantProfileData } from '@/lib/applicantProfile';
 
 interface ProfileCompletenessMeterProps {
   profile: ApplicantProfileData | null;
@@ -10,12 +10,12 @@ interface ProfileCompletenessMeterProps {
 }
 
 export function ProfileCompletenessMeter({ profile, className, showItems = true }: ProfileCompletenessMeterProps) {
-  const { percent, items } = getProfileCompleteness(profile);
+  const { percent, items } = getApplicationReadiness(profile);
 
   return (
     <div className={cn('space-y-3', className)}>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-medium">Profile completeness</span>
+        <span className="text-sm font-medium">Application readiness</span>
         <span className={cn(
           'text-sm font-bold',
           percent === 100 ? 'text-green-600' : percent >= 60 ? 'text-amber-600' : 'text-muted-foreground',

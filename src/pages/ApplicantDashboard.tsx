@@ -44,13 +44,13 @@ import { ApplicantFooter } from '@/components/applicant/ApplicantFooter';
 import { ApplicantNotificationMenu } from '@/components/applicant/ApplicantNotificationMenu';
 import { QuickApplyDialog } from '@/components/applicant/QuickApplyDialog';
 import { ApplicantJobCard } from '@/components/applicant/ApplicantJobCard';
-import { isProfileIncomplete, getProfileCompleteness, parseNotificationPrefs, getApplicantDisplayName, getApplicantFirstName, type NotificationPrefs } from '@/lib/applicantProfile';
+import { isProfileIncomplete, getApplicationReadiness, parseNotificationPrefs, getApplicantDisplayName, getApplicantFirstName, type NotificationPrefs } from '@/lib/applicantProfile';
 import { getReferralShareCount } from '@/lib/jobShare';
 import { buildApplicantSkillCorpus } from '@/lib/jobMatchScore';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useToast } from '@/hooks/use-toast';
-import { getVerificationResendLabel } from '@/lib/applicantVerification';
+import { getVerificationRequestErrorMessage, getVerificationResendLabel } from '@/lib/applicantVerification';
 
 const statusColors: Record<string, string> = {
   new: 'bg-blue-100 text-blue-800',
@@ -143,6 +143,7 @@ function BrowseJobsSection({
   onReferralShared?: () => void;
 }) {
   const { profile } = useApplicantAuth();
+  const applicationReadiness = getApplicationReadiness(profile);
   const { jobs, isLoading, relevantJobs, otherJobs } = useApplicantJobs();
   const { canApply, blockMessage } = useApplicantApplicationEligibility();
   const hasProfileMatchData = buildApplicantSkillCorpus(profile).length > 0;
@@ -203,8 +204,8 @@ function BrowseJobsSection({
           >
             <AlertTriangle className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5 sm:mt-0" />
             <p className="text-sm text-amber-800 min-w-0">
-              <span className="font-medium">Complete your profile to enable one-click apply.</span>{' '}
-              Add your name, phone, LinkedIn, and resume first.
+              <span className="font-medium">Complete {applicationReadiness.missingCount} application requirement{applicationReadiness.missingCount === 1 ? '' : 's'}.</span>{' '}
+              Missing: {applicationReadiness.missingItems.map((item) => item.label).join(', ')}.
             </p>
           </div>
         )}
@@ -257,6 +258,7 @@ function BrowseJobsSection({
                     applyBlocked={!canApply && !appliedJobIds.has(job.id)}
                     applyBlockMessage={!appliedJobIds.has(job.id) ? blockMessage : undefined}
                     profileIncomplete={profileIncomplete}
+                    missingRequirementCount={applicationReadiness.missingCount}
                     isApplying={quickApply.isPending && quickApplyJob?.id === job.id}
                     onQuickApply={handleQuickApply}
                     onReferralShared={onReferralShared}
@@ -299,6 +301,7 @@ function BrowseJobsSection({
                     applyBlocked={!canApply && !appliedJobIds.has(job.id)}
                     applyBlockMessage={!appliedJobIds.has(job.id) ? blockMessage : undefined}
                     profileIncomplete={profileIncomplete}
+                    missingRequirementCount={applicationReadiness.missingCount}
                     isApplying={quickApply.isPending && quickApplyJob?.id === job.id}
                     onQuickApply={handleQuickApply}
                     onReferralShared={onReferralShared}
@@ -351,6 +354,7 @@ export default function ApplicantDashboard() {
   const updateProfileMutation = useApplicantUpdateProfile();
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [focusMissingRequirements, setFocusMissingRequirements] = useState(false);
   const [verificationBannerDismissed, setVerificationBannerDismissed] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [isResendingVerification, setIsResendingVerification] = useState(false);
@@ -388,6 +392,15 @@ export default function ApplicantDashboard() {
   };
 
   useEffect(() => {
+    if (searchParams.get('complete') !== '1') return;
+    setFocusMissingRequirements(true);
+    setIsProfileOpen(true);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('complete');
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
     if (!authLoading && !user) {
       navigate('/applicant/login');
     }
@@ -409,22 +422,39 @@ export default function ApplicantDashboard() {
   const handleResendVerification = async () => {
     if (isResendingVerification || resendCooldown > 0) return;
     setIsResendingVerification(true);
-    const { error } = await resendVerification();
+    const { error, result } = await resendVerification();
     setIsResendingVerification(false);
 
     if (error) {
       toast({
         title: 'Verification email could not be sent',
-        description: error.message,
+        description: getVerificationRequestErrorMessage(error),
         variant: 'destructive',
       });
       return;
     }
 
+    if (result?.status === 'cooldown') {
+      setResendCooldown(result.retryAfter ?? 60);
+      toast({
+        title: 'Please wait before resending',
+        description: `You can request another verification email in ${result.retryAfter ?? 60} seconds.`,
+      });
+      return;
+    }
+
     setResendCooldown(60);
+    if (result?.status === 'deferred') {
+      toast({
+        title: 'Verification request saved',
+        description: 'Email delivery is temporarily delayed. We will retry automatically, and you can continue using the portal.',
+      });
+      return;
+    }
+
     toast({
       title: 'Verification email sent',
-      description: 'If the address is eligible, a new verification message will arrive shortly.',
+      description: 'A new verification message should arrive shortly.',
     });
   };
 
@@ -459,7 +489,17 @@ export default function ApplicantDashboard() {
   }
 
   const profileIncomplete = isProfileIncomplete(profile);
-  const profileCompleteness = getProfileCompleteness(profile);
+  const applicationReadiness = getApplicationReadiness(profile);
+
+  const openApplicationRequirements = () => {
+    setFocusMissingRequirements(true);
+    setIsProfileOpen(true);
+  };
+
+  const openProfileEditor = () => {
+    setFocusMissingRequirements(false);
+    setIsProfileOpen(true);
+  };
   const openAssessments = assessments.filter(
     (a) => a.status === 'invited' || a.status === 'in_progress',
   ).length;
@@ -503,13 +543,13 @@ export default function ApplicantDashboard() {
       {profileIncomplete && (
         <div
           className="bg-amber-50 border-b border-amber-200 cursor-pointer hover:bg-amber-100 transition-colors"
-          onClick={() => setIsProfileOpen(true)}
+          onClick={openApplicationRequirements}
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-start sm:items-center gap-3">
             <AlertTriangle className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5 sm:mt-0" />
             <p className="text-sm text-amber-800 min-w-0">
-              <span className="font-medium">Your profile is incomplete.</span>{' '}
-              Click here to add your name, phone, LinkedIn, and resume — these will be auto-filled when you apply for jobs.
+              <span className="font-medium">{applicationReadiness.missingCount} application requirement{applicationReadiness.missingCount === 1 ? '' : 's'} remaining.</span>{' '}
+              {applicationReadiness.missingItems.map((item) => item.label).join(', ')}.
             </p>
           </div>
         </div>
@@ -579,14 +619,14 @@ export default function ApplicantDashboard() {
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6 sm:mb-8">
           <DashboardStatCard
-            title="Profile Completion"
-            value={`${profileCompleteness.percent}%`}
-            description={profileCompleteness.isComplete ? 'Profile complete' : 'Complete to enable quick apply'}
+            title="Application Readiness"
+            value={`${applicationReadiness.percent}%`}
+            description={applicationReadiness.isComplete ? 'Ready to apply' : `${applicationReadiness.missingCount} requirements remaining`}
             icon={Percent}
             valueClassName={
-              profileCompleteness.percent === 100
+              applicationReadiness.percent === 100
                 ? 'text-green-600'
-                : profileCompleteness.percent >= 60
+                : applicationReadiness.percent >= 60
                   ? 'text-amber-600'
                   : undefined
             }
@@ -645,7 +685,7 @@ export default function ApplicantDashboard() {
             {profile ? (
               <ApplicantProfileView
                 profile={profile}
-                onEdit={() => setIsProfileOpen(true)}
+                onEdit={openProfileEditor}
               />
             ) : !profileError ? (
               <Card>
@@ -817,7 +857,7 @@ export default function ApplicantDashboard() {
           <TabsContent value="jobs">
             <BrowseJobsSection 
               profileIncomplete={profileIncomplete}
-              onOpenProfile={() => setIsProfileOpen(true)}
+              onOpenProfile={openApplicationRequirements}
               applications={applications}
               onReferralShared={refreshReferralCount}
             />
@@ -825,7 +865,14 @@ export default function ApplicantDashboard() {
         </Tabs>
       </main>
 
-      <ApplicantProfileModal open={isProfileOpen} onOpenChange={setIsProfileOpen} />
+      <ApplicantProfileModal
+        open={isProfileOpen}
+        onOpenChange={(nextOpen) => {
+          setIsProfileOpen(nextOpen);
+          if (!nextOpen) setFocusMissingRequirements(false);
+        }}
+        focusMissingOnOpen={focusMissingRequirements}
+      />
       <ApplicantFooter />
     </div>
   );

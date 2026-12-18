@@ -12,7 +12,7 @@ import { useApplicantJob, useQuickApply, useApplicantApplicationEligibility } fr
 import { ApplicantPortalHeader, useCompanyDisplayName } from '@/components/CompanyLogo';
 import { QuickApplyDialog } from '@/components/applicant/QuickApplyDialog';
 import { JobShareButton } from '@/components/applicant/JobShareButton';
-import { isProfileIncomplete } from '@/lib/applicantProfile';
+import { getApplicationReadiness, isProfileIncomplete } from '@/lib/applicantProfile';
 import { getMatchScoreColorClass } from '@/lib/jobMatchScore';
 import { jobTypeLabels, experienceLevelLabels } from '@/types/jobs';
 import { format, isPast } from 'date-fns';
@@ -58,12 +58,13 @@ export default function ApplicantJobDetail() {
   }, [user, authLoading, navigate]);
 
   const profileIncomplete = isProfileIncomplete(profile);
+  const applicationReadiness = getApplicationReadiness(profile);
   const alreadyApplied = applications.some((app) => app.job_id === job?.id);
   const deadlinePassed = job?.application_deadline && isPast(new Date(job.application_deadline));
 
   const handleQuickApply = () => {
     if (profileIncomplete) {
-      navigate('/applicant/profile');
+      navigate('/applicant?tab=jobs&complete=1');
       return;
     }
     if (!canApply) return;
@@ -167,7 +168,7 @@ export default function ApplicantJobDetail() {
                   </Button>
                 ) : !canApply ? (
                   <Button variant="outline" disabled className="gap-2" title={blockMessage}>
-                    Quick Apply
+                    Apply now
                   </Button>
                 ) : (
                   <Button onClick={handleQuickApply} disabled={!!deadlinePassed || quickApply.isPending} className="gap-2">
@@ -176,7 +177,11 @@ export default function ApplicantJobDetail() {
                     ) : (
                       <Send className="h-4 w-4" />
                     )}
-                    {deadlinePassed ? 'Closed' : profileIncomplete ? 'Complete Profile to Apply' : 'Quick Apply'}
+                    {deadlinePassed
+                      ? 'Closed'
+                      : profileIncomplete
+                        ? `Complete profile · ${applicationReadiness.missingCount} missing`
+                        : 'Apply now'}
                   </Button>
                 )}
               </div>

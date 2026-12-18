@@ -19,7 +19,7 @@ import {
 } from '@/lib/applicantApplicationEligibility';
 import { ToastAction } from '@/components/ui/toast';
 import type { Job } from '@/types/jobs';
-import { getApplicantDisplayName } from '@/lib/applicantProfile';
+import { getApplicantDisplayName, getApplicationReadiness } from '@/lib/applicantProfile';
 
 const OPEN_JOB_SELECT =
   'id, title, description, department, location, job_type, experience_level, application_deadline, required_skills, created_at, updated_at, status';
@@ -144,6 +144,11 @@ export function useQuickApply() {
   return useMutation({
     mutationFn: async ({ job, cover_letter }: { job: Job; cover_letter?: string }): Promise<PortalApplyResult> => {
       if (!profile) throw new Error('Not authenticated');
+
+      const readiness = getApplicationReadiness(profile);
+      if (!readiness.isComplete) {
+        throw new Error(`Complete these application requirements first: ${readiness.missingItems.map((item) => item.label).join(', ')}`);
+      }
 
       const applicantName = getApplicantDisplayName(profile) || profile.full_name;
 

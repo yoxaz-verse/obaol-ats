@@ -31,6 +31,7 @@ interface ApplicantJobCardProps {
   applyBlocked?: boolean;
   applyBlockMessage?: string;
   profileIncomplete: boolean;
+  missingRequirementCount?: number;
   isApplying: boolean;
   onQuickApply: (job: Job) => void;
   onReferralShared?: () => void;
@@ -45,6 +46,7 @@ export function ApplicantJobCard({
   applyBlocked = false,
   applyBlockMessage,
   profileIncomplete,
+  missingRequirementCount = 0,
   isApplying,
   onQuickApply,
   onReferralShared,
@@ -130,7 +132,7 @@ export function ApplicantJobCard({
           )}
         </div>
 
-        <div className="flex flex-col items-stretch gap-2 shrink-0 w-full sm:w-[8.5rem] sm:max-w-[8.5rem]">
+        <div className="flex flex-col items-stretch gap-2 shrink-0 w-full sm:w-52">
           {showMatchScore && (
             <div className="text-center w-full">
               <div className="flex items-center gap-1.5 justify-end mb-1">
@@ -146,21 +148,6 @@ export function ApplicantJobCard({
             </div>
           )}
 
-          <JobShareButton
-            job={job}
-            variant="outline"
-            size="sm"
-            className="w-full px-2 text-xs sm:text-sm"
-            onReferralShared={onReferralShared}
-          />
-
-          <Button variant="outline" size="sm" asChild className="w-full px-2 text-xs sm:text-sm">
-            <Link to={`/applicant/jobs/${job.id}`}>
-              <Eye className="h-4 w-4 mr-1 shrink-0" />
-              View Details
-            </Link>
-          </Button>
-
           {alreadyApplied ? (
             <Button variant="outline" size="sm" disabled className="w-full px-2 text-xs sm:text-sm">
               <CheckCircle className="h-4 w-4 mr-1 shrink-0" />
@@ -168,7 +155,7 @@ export function ApplicantJobCard({
             </Button>
           ) : applyBlocked ? (
             <Button variant="outline" size="sm" disabled className="w-full px-2 text-xs sm:text-sm" title={applyBlockMessage}>
-              Quick Apply
+              Apply unavailable
             </Button>
           ) : (
             <Button
@@ -182,9 +169,26 @@ export function ApplicantJobCard({
               ) : (
                 <Send className="h-4 w-4 shrink-0" />
               )}
-              {profileIncomplete ? 'Complete Profile' : 'Quick Apply'}
+              {profileIncomplete
+                ? `Complete profile · ${missingRequirementCount} missing`
+                : 'Apply now'}
             </Button>
           )}
+          <div className="flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5">
+            <Button variant="link" size="sm" asChild className="h-auto px-2 py-1 text-xs">
+              <Link to={`/applicant/jobs/${job.id}`}>
+                <Eye className="mr-1 h-3.5 w-3.5 shrink-0" />
+                View details
+              </Link>
+            </Button>
+            <JobShareButton
+              job={job}
+              variant="link"
+              size="sm"
+              className="h-auto px-2 py-1 text-xs"
+              onReferralShared={onReferralShared}
+            />
+          </div>
           {applyBlocked && applyBlockMessage && !alreadyApplied && (
             <p className="text-xs text-muted-foreground text-center leading-tight">{applyBlockMessage}</p>
           )}

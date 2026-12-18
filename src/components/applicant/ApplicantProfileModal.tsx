@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,6 +23,7 @@ import { openResumeUrl } from '@/lib/resumeStorage';
 import { safeExternalUrl } from '@/lib/utils';
 import {
   validateApplicantProfileSave,
+  getApplicationReadiness,
   normalizeLinkedInUrl,
   splitFullName,
   parseSkills,
@@ -59,9 +60,10 @@ import { ApplicantAvatarUpload } from '@/components/applicant/ApplicantAvatarUpl
 interface ApplicantProfileModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  focusMissingOnOpen?: boolean;
 }
 
-export function ApplicantProfileModal({ open, onOpenChange }: ApplicantProfileModalProps) {
+export function ApplicantProfileModal({ open, onOpenChange, focusMissingOnOpen = false }: ApplicantProfileModalProps) {
   const { toast } = useToast();
   const { user, profile } = useApplicantAuth();
   const updateProfile = useApplicantUpdateProfile();
@@ -139,6 +141,42 @@ export function ApplicantProfileModal({ open, onOpenChange }: ApplicantProfileMo
       setParsingFileName('');
     }
   }, [open]);
+
+  const applicationReadiness = useMemo(() => getApplicationReadiness({
+    full_name: profile?.full_name || '',
+    first_name: profileForm.first_name,
+    middle_name: profileForm.middle_name,
+    last_name: profileForm.last_name,
+    phone: profileForm.phone,
+    linkedin_url: profileForm.linkedin_url,
+    resume_url: profileForm.resume_url,
+    work_experience: workExperience,
+    education,
+    dob_actual: profileForm.dob_actual,
+    dob_documented: profileForm.dob_documented,
+    gender: profileForm.gender,
+    marital_status: profileForm.marital_status,
+    blood_group: profileForm.blood_group,
+    emergency_phone: profileForm.emergency_phone,
+    sensitive_data_consent_at: profile?.sensitive_data_consent_at || (sensitiveDataConsent ? 'pending' : null),
+  }), [education, profile, profileForm, sensitiveDataConsent, workExperience]);
+
+  useEffect(() => {
+    if (!open || !focusMissingOnOpen || applicationReadiness.missingItems.length === 0) return;
+    const fieldId = applicationReadiness.missingItems[0].fieldId;
+    const frame = window.requestAnimationFrame(() => {
+      const field = document.getElementById(fieldId);
+      field?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      field?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [applicationReadiness.missingItems, focusMissingOnOpen, open]);
+
+  const focusRequirement = (fieldId: string) => {
+    const field = document.getElementById(fieldId);
+    field?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    field?.focus({ preventScroll: true });
+  };
 
   const handleResumeUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -289,6 +327,8 @@ export function ApplicantProfileModal({ open, onOpenChange }: ApplicantProfileMo
       first_name: profileForm.first_name,
       middle_name: profileForm.middle_name,
       last_name: profileForm.last_name,
+      phone: profileForm.phone,
+      dob_actual: profileForm.dob_actual,
       dob_documented: profileForm.dob_documented,
       gender: profileForm.gender,
       marital_status: profileForm.marital_status,
@@ -304,24 +344,8 @@ export function ApplicantProfileModal({ open, onOpenChange }: ApplicantProfileMo
       return;
     }
 
-    const hasSensitiveFields =
-      !!profileForm.dob_documented.trim()
-      || !!profileForm.dob_actual.trim()
-      || !!profileForm.gender
-      || !!profileForm.marital_status
-      || !!profileForm.blood_group;
-
-    if (hasSensitiveFields && !sensitiveDataConsent && !profile?.sensitive_data_consent_at) {
-      toast({
-        title: 'Consent required',
-        description: 'Please confirm consent to collect personal details (DOB, gender, marital status, blood group) for employment verification.',
-        variant: 'destructive',
-      });
-      return;
-    }
-
     const consentTimestamp =
-      hasSensitiveFields && sensitiveDataConsent && !profile?.sensitive_data_consent_at
+      sensitiveDataConsent && !profile?.sensitive_data_consent_at
         ? new Date().toISOString()
         : profile?.sensitive_data_consent_at ?? null;
 
@@ -329,7 +353,7 @@ export function ApplicantProfileModal({ open, onOpenChange }: ApplicantProfileMo
       first_name: profileForm.first_name.trim(),
       last_name: profileForm.last_name.trim(),
       middle_name: profileForm.middle_name.trim() || null,
-      phone: profileForm.phone,
+      phone: profileForm.phone.trim() || null,
       emergency_phone: profileForm.emergency_phone.trim() || null,
       linkedin_url: linkedinUrl,
       dob_actual: profileForm.dob_actual.trim() || null,
@@ -354,10 +378,29 @@ export function ApplicantProfileModal({ open, onOpenChange }: ApplicantProfileMo
         <DialogHeader>
           <DialogTitle>Your Profile</DialogTitle>
           <DialogDescription>
-            Keep your profile complete — details here will auto-fill when you apply for jobs.
+            Save your details at any time. Application readiness shows what is still needed before you can apply.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-4">
+          {focusMissingOnOpen && !applicationReadiness.isComplete && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4" role="status">
+              <p className="font-medium text-amber-950">
+                {applicationReadiness.missingCount} requirement{applicationReadiness.missingCount === 1 ? '' : 's'} left before you can apply
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {applicationReadiness.missingItems.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => focusRequirement(item.fieldId)}
+                    className="rounded-full border border-amber-300 bg-white px-3 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <ApplicantAvatarUpload avatarUrl={profile?.avatar_url} showLabel />
 
           <div className="space-y-2">
@@ -416,24 +459,24 @@ export function ApplicantProfileModal({ open, onOpenChange }: ApplicantProfileMo
                 <p className="text-xs text-muted-foreground">As shown on your official ID or certificates</p>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="profile_dob_actual">Date of Birth (actual)</Label>
+                <Label htmlFor="profile_dob_actual">Date of Birth (actual) *</Label>
                 <Input
                   id="profile_dob_actual"
                   type="date"
                   value={profileForm.dob_actual}
                   onChange={(e) => setProfileForm((prev) => ({ ...prev, dob_actual: e.target.value }))}
                 />
-                <p className="text-xs text-muted-foreground">Optional, if different from documents</p>
+                <p className="text-xs text-muted-foreground">Enter the actual date, even when it matches your documents.</p>
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-2">
-                <Label>Gender *</Label>
+                <Label htmlFor="profile_gender">Gender *</Label>
                 <Select
                   value={profileForm.gender || undefined}
                   onValueChange={(value) => setProfileForm((prev) => ({ ...prev, gender: value }))}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="profile_gender">
                     <SelectValue placeholder="Select" />
                   </SelectTrigger>
                   <SelectContent>
@@ -446,12 +489,12 @@ export function ApplicantProfileModal({ open, onOpenChange }: ApplicantProfileMo
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Marital Status *</Label>
+                <Label htmlFor="profile_marital_status">Marital Status *</Label>
                 <Select
                   value={profileForm.marital_status || undefined}
                   onValueChange={(value) => setProfileForm((prev) => ({ ...prev, marital_status: value }))}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="profile_marital_status">
                     <SelectValue placeholder="Select" />
                   </SelectTrigger>
                   <SelectContent>
@@ -466,7 +509,7 @@ export function ApplicantProfileModal({ open, onOpenChange }: ApplicantProfileMo
               <div className="space-y-2">
                 <Label className="flex items-center gap-1">
                   <Heart className="h-3 w-3" />
-                  Blood Group *
+                  Blood Group <span className="font-normal text-muted-foreground">(optional)</span>
                 </Label>
                 <Select
                   value={profileForm.blood_group || undefined}
@@ -488,11 +531,11 @@ export function ApplicantProfileModal({ open, onOpenChange }: ApplicantProfileMo
             <div className="rounded-lg border bg-muted/30 p-3 space-y-2">
               <div className="flex items-start gap-2">
                 <Checkbox
-                  id="sensitive-data-consent"
+                  id="profile_sensitive_data_consent"
                   checked={sensitiveDataConsent}
                   onCheckedChange={(checked) => setSensitiveDataConsent(checked === true)}
                 />
-                <Label htmlFor="sensitive-data-consent" className="text-sm font-normal leading-snug cursor-pointer">
+                <Label htmlFor="profile_sensitive_data_consent" className="text-sm font-normal leading-snug cursor-pointer">
                   I consent to the collection of my date of birth, gender, marital status, and blood group solely for employment verification and onboarding purposes.
                   {compliance.privacy_policy_url && safeExternalUrl(compliance.privacy_policy_url) && (
                     <>
@@ -521,7 +564,7 @@ export function ApplicantProfileModal({ open, onOpenChange }: ApplicantProfileMo
             <div className="space-y-2">
               <Label htmlFor="profile_phone" className="flex items-center gap-1">
                 <Phone className="h-3 w-3" />
-                Phone Number
+                Phone Number *
               </Label>
               <Input
                 id="profile_phone"
@@ -546,7 +589,7 @@ export function ApplicantProfileModal({ open, onOpenChange }: ApplicantProfileMo
           <div className="space-y-2">
             <Label htmlFor="profile_linkedin" className="flex items-center gap-1">
               <Linkedin className="h-3 w-3" />
-              LinkedIn URL *
+              LinkedIn URL <span className="font-normal text-muted-foreground">(optional)</span>
             </Label>
             <Input
               id="profile_linkedin"
@@ -566,11 +609,11 @@ export function ApplicantProfileModal({ open, onOpenChange }: ApplicantProfileMo
             <p className="text-xs text-muted-foreground">
               {linkedinFromResume
                 ? 'Auto-filled from your resume — review and edit if needed.'
-                : 'Required. Auto-filled from resume if parsed during upload.'}
+                : 'Optional. Auto-filled from your resume when available.'}
             </p>
           </div>
 
-          <div className="space-y-2">
+          <div id="profile_resume" className="space-y-2" tabIndex={-1}>
             <Label className="flex items-center gap-1">
               <FileText className="h-3 w-3" />
               Resume / CV

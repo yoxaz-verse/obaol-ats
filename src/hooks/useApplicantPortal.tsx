@@ -370,7 +370,7 @@ export function useApplicantUpdateProfile() {
       first_name?: string;
       last_name?: string;
       middle_name?: string | null;
-      phone?: string;
+      phone?: string | null;
       emergency_phone?: string | null;
       linkedin_url?: string | null;
       resume_url?: string;
@@ -385,6 +385,8 @@ export function useApplicantUpdateProfile() {
       skills?: string[];
       notification_prefs?: Record<string, boolean>;
       documents?: unknown[];
+      sensitive_data_consent_at?: string | null;
+      sensitive_data_consent_source?: string | null;
     }) => {
       const { error, skippedFields } = await updateProfile(updates);
       if (error) throw error;

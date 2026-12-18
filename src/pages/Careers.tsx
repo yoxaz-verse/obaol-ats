@@ -35,7 +35,7 @@ import { usePublicJobs, useSubmitApplication } from '@/hooks/useJobs';
 import { useQuickApply } from '@/hooks/useApplicantJobs';
 import { fetchApplicantApplicationEligibility } from '@/lib/applicantApplicationEligibility';
 import { QuickApplyDialog } from '@/components/applicant/QuickApplyDialog';
-import { isProfileIncomplete } from '@/lib/applicantProfile';
+import { getApplicationReadiness, isProfileIncomplete } from '@/lib/applicantProfile';
 import { supabase } from '@/integrations/supabase/client';
 import { format, isPast } from 'date-fns';
 import { jobTypeLabels, experienceLevelLabels, experienceYearsLabels } from '@/types/jobs';
@@ -304,7 +304,7 @@ export default function Careers() {
 
     if (!profile) {
       toast({ title: 'Profile not found', description: 'Please complete your applicant profile first.', variant: 'destructive' });
-      navigate('/applicant/profile');
+      navigate('/applicant?tab=jobs&complete=1');
       return;
     }
 
@@ -319,12 +319,13 @@ export default function Careers() {
     }
 
     if (isProfileIncomplete(profile)) {
+      const readiness = getApplicationReadiness(profile);
       toast({
-        title: 'Complete your profile first',
-        description: 'Add your name, phone, LinkedIn, resume, and work experience to apply.',
+        title: `${readiness.missingCount} application requirement${readiness.missingCount === 1 ? '' : 's'} remaining`,
+        description: readiness.missingItems.map((item) => item.label).join(', '),
         variant: 'destructive',
       });
-      navigate('/applicant/profile');
+      navigate('/applicant?tab=jobs&complete=1');
       return;
     }
 
@@ -391,7 +392,7 @@ export default function Careers() {
   const handleSubmit = async () => {
     if (!selectedJob || !form.name.trim() || !form.email.trim()) return;
     
-    if (!form.linkedin_url.trim() || !validateLinkedIn(form.linkedin_url)) {
+    if (form.linkedin_url.trim() && !validateLinkedIn(form.linkedin_url)) {
       toast({ title: 'Invalid LinkedIn URL', description: 'Please provide a valid LinkedIn profile URL (e.g., https://linkedin.com/in/yourname)', variant: 'destructive' });
       return;
     }
@@ -580,7 +581,7 @@ export default function Careers() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="linkedin">LinkedIn Profile *</Label>
+                      <Label htmlFor="linkedin">LinkedIn Profile <span className="font-normal text-muted-foreground">(optional)</span></Label>
                       <Input
                         id="linkedin"
                         placeholder="https://linkedin.com/in/yourname"

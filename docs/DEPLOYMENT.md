@@ -216,6 +216,28 @@ The workflow publishes both:
 - `ghcr.io/yoxaz-verse/obaol-ats:latest`
 - `ghcr.io/yoxaz-verse/obaol-ats:<full-git-commit-sha>`
 
+### OBAOL applicant verification backend release gate
+
+The CapRover workflow does not deploy Supabase migrations or Edge Functions. When frontend code depends on `applicant-email-verification`, release its backend manually first:
+
+1. Rotate any credential that has been exposed outside the secret manager. Never paste secret values into source control or deployment logs.
+2. Apply `supabase/migrations/20261217000000_applicant_email_verification.sql` to the intended non-production database and confirm it appears in the migration ledger.
+3. Configure the function runtime secret names listed in `supabase/functions/.env.example`. Confirm presence without printing values.
+4. Deploy the functions to non-production with `npm run deploy:dev`. The deployment config must set `DEPLOY_RESTART_CMD` so the function service reloads the new route.
+5. Run the route checks with environment variables supplied by the secret manager:
+
+   ```bash
+   SUPABASE_URL=https://example.supabase.co \
+   SUPABASE_ANON_KEY=... \
+   APP_ORIGIN=https://hiring.obaol.com \
+   npm run verify:applicant-email
+   ```
+
+6. For a real delivery test, add a short-lived applicant access token as `APPLICANT_ACCESS_TOKEN`. The script never prints the token.
+7. Configure the platform scheduler to run `npm run retry:applicant-email` every five minutes with `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `VERIFICATION_RETRY_SECRET` supplied by its secret manager. Alert when the command exits nonzero.
+8. Only after non-production passes, repeat the guarded migration, secret, deploy, restart, scheduler, and verification steps for production with `npm run deploy:prod`.
+9. Do not release a frontend verification control until preflight succeeds, an unauthenticated request returns JSON `401`, and an authenticated request returns `sent`, `deferred`, or `cooldown`.
+
 ### One-time CapRover setup
 
 1. Create a CapRover app named `obaol-ats`.

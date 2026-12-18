@@ -101,7 +101,7 @@ export function ApplicantProfileView({
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Profile Completeness</CardTitle>
+          <CardTitle className="text-lg">Application Readiness</CardTitle>
         </CardHeader>
         <CardContent>
           <ProfileCompletenessMeter profile={profile} />

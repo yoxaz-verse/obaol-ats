@@ -63,12 +63,16 @@ export interface ApplicantProfileData {
   marital_status?: string | null;
   blood_group?: string | null;
   emergency_phone?: string | null;
+  sensitive_data_consent_at?: string | null;
+  sensitive_data_consent_source?: string | null;
 }
 
 export interface ApplicantProfileSaveInput {
   first_name: string;
   middle_name?: string | null;
   last_name: string;
+  phone?: string;
+  dob_actual?: string;
   dob_documented: string;
   gender: string;
   marital_status: string;
@@ -139,36 +143,21 @@ export function getApplicantFirstName(profile: {
 export function validateApplicantProfileSave(
   input: ApplicantProfileSaveInput,
 ): { valid: true } | { valid: false; title: string; description?: string } {
-  if (!input.first_name.trim()) {
-    return { valid: false, title: 'First name is required' };
-  }
-  if (!input.last_name.trim()) {
-    return { valid: false, title: 'Last name is required' };
-  }
-  if (!input.dob_documented.trim()) {
+  if (input.dob_documented.trim() && !isValidDateString(input.dob_documented)) {
     return {
       valid: false,
-      title: 'Date of birth required',
-      description: 'Please enter your date of birth as shown on official documents.',
+      title: 'Invalid date of birth',
+      description: 'Please enter a valid date of birth as shown on official documents.',
     };
   }
-  if (!input.gender) {
-    return { valid: false, title: 'Gender is required' };
-  }
-  if (!input.marital_status) {
-    return { valid: false, title: 'Marital status is required' };
-  }
-  if (!input.blood_group) {
-    return { valid: false, title: 'Blood group is required' };
-  }
-  if (!input.linkedin_url.trim()) {
+  if (input.dob_actual?.trim() && !isValidDateString(input.dob_actual)) {
     return {
       valid: false,
-      title: 'LinkedIn URL is required',
-      description: 'Please provide your LinkedIn profile URL.',
+      title: 'Invalid actual date of birth',
+      description: 'Please enter a valid actual date of birth.',
     };
   }
-  if (!validateLinkedInUrl(input.linkedin_url)) {
+  if (input.linkedin_url.trim() && !validateLinkedInUrl(input.linkedin_url)) {
     return {
       valid: false,
       title: 'Invalid LinkedIn URL',
@@ -183,11 +172,14 @@ export interface ProfileCompletenessItem {
   label: string;
   weight: number;
   complete: boolean;
+  fieldId: string;
 }
 
 export interface ProfileCompleteness {
   percent: number;
   items: ProfileCompletenessItem[];
+  missingItems: ProfileCompletenessItem[];
+  missingCount: number;
   isComplete: boolean;
 }
 
@@ -297,17 +289,12 @@ function hasRequiredSelect(value: string | null | undefined): boolean {
   return !!value?.trim();
 }
 
-function hasWorkExperience(workExperience: unknown[] | null): boolean {
-  if (!workExperience || !Array.isArray(workExperience)) return false;
-  return workExperience.some((exp) => {
-    if (!exp || typeof exp !== 'object') return false;
-    const item = exp as Record<string, string>;
-    return !!(item.company?.trim() || item.title?.trim());
-  });
-}
-
 function hasDocumentedDob(dobDocumented: string | null | undefined): boolean {
   return !!dobDocumented && isValidDateString(dobDocumented);
+}
+
+function hasActualDob(dobActual: string | null | undefined): boolean {
+  return !!dobActual && isValidDateString(dobActual);
 }
 
 export function parseEducation(raw: unknown): EducationEntry[] {
@@ -349,74 +336,78 @@ export function parseWorkExperience(raw: unknown): WorkExperienceEntry[] {
   });
 }
 
-export function getProfileCompleteness(profile: ApplicantProfileData | null): ProfileCompleteness {
-  const items: ProfileCompletenessItem[] = [
+export function getApplicationReadiness(profile: ApplicantProfileData | null): ProfileCompleteness {
+  const itemDefinitions: Omit<ProfileCompletenessItem, 'weight'>[] = [
     {
       key: 'name',
       label: 'First & last name',
-      weight: 10,
       complete: !!profile && hasValidName(profile),
+      fieldId: 'profile_first_name',
     },
     {
       key: 'phone',
       label: 'Phone number',
-      weight: 10,
       complete: !!profile?.phone?.trim(),
+      fieldId: 'profile_phone',
     },
     {
       key: 'dob_documented',
       label: 'Date of birth (on documents)',
-      weight: 15,
       complete: !!profile && hasDocumentedDob(profile.dob_documented),
+      fieldId: 'profile_dob_documented',
+    },
+    {
+      key: 'dob_actual',
+      label: 'Date of birth (actual)',
+      complete: !!profile && hasActualDob(profile.dob_actual),
+      fieldId: 'profile_dob_actual',
     },
     {
       key: 'gender',
       label: 'Gender',
-      weight: 8,
       complete: hasRequiredSelect(profile?.gender),
+      fieldId: 'profile_gender',
     },
     {
       key: 'marital_status',
       label: 'Marital status',
-      weight: 8,
       complete: hasRequiredSelect(profile?.marital_status),
+      fieldId: 'profile_marital_status',
     },
     {
-      key: 'blood_group',
-      label: 'Blood group',
-      weight: 8,
-      complete: hasRequiredSelect(profile?.blood_group),
-    },
-    {
-      key: 'linkedin',
-      label: 'LinkedIn URL',
-      weight: 11,
-      complete: !!profile?.linkedin_url?.trim() && validateLinkedInUrl(profile.linkedin_url),
+      key: 'consent',
+      label: 'Personal details consent',
+      complete: !!profile?.sensitive_data_consent_at,
+      fieldId: 'profile_sensitive_data_consent',
     },
     {
       key: 'resume',
-      label: 'Resume',
-      weight: 15,
+      label: 'Resume / CV',
       complete: !!profile?.resume_url,
-    },
-    {
-      key: 'experience',
-      label: 'Work experience',
-      weight: 15,
-      complete: !!profile && hasWorkExperience(profile.work_experience),
+      fieldId: 'profile_resume',
     },
   ];
 
-  const percent = items.reduce((sum, item) => sum + (item.complete ? item.weight : 0), 0);
+  const weight = 100 / itemDefinitions.length;
+  const items = itemDefinitions.map((item) => ({ ...item, weight }));
+  const missingItems = items.filter((item) => !item.complete);
+  const percent = Math.round(((items.length - missingItems.length) / items.length) * 100);
   return {
     percent,
     items,
-    isComplete: percent === 100,
+    missingItems,
+    missingCount: missingItems.length,
+    isComplete: missingItems.length === 0,
   };
 }
 
+/** @deprecated Use getApplicationReadiness for application eligibility and UI copy. */
+export function getProfileCompleteness(profile: ApplicantProfileData | null): ProfileCompleteness {
+  return getApplicationReadiness(profile);
+}
+
 export function isProfileIncomplete(profile: ApplicantProfileData | null): boolean {
-  return !getProfileCompleteness(profile).isComplete;
+  return !getApplicationReadiness(profile).isComplete;
 }
 
 export function parseNotificationPrefs(raw: unknown): NotificationPrefs {

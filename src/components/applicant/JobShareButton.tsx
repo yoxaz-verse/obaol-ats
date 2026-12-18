@@ -13,7 +13,7 @@ import { Copy, Mail, Share2, UserPlus } from 'lucide-react';
 
 interface JobShareButtonProps {
   job: Pick<Job, 'title' | 'id'>;
-  variant?: 'default' | 'outline' | 'ghost';
+  variant?: 'default' | 'outline' | 'ghost' | 'link';
   size?: 'default' | 'sm' | 'lg' | 'icon';
   className?: string;
   onReferralShared?: () => void;
@@ -63,8 +63,8 @@ export function JobShareButton({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant={variant} size={size} className={className} type="button">
-          <UserPlus className="h-4 w-4 sm:mr-1.5" />
-          <span className="hidden sm:inline">Refer a Friend</span>
+          <UserPlus className="mr-1.5 h-4 w-4" />
+          <span>Refer a friend</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

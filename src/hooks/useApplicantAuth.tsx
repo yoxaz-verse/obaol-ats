@@ -12,7 +12,11 @@ import {
 } from '@/lib/applicantProfile';
 import { normalizeApplicantEmail, applicantEmailIlikePattern } from '@/lib/applicantApplicationEligibility';
 import { applicantEmailRedirectUrl, isApplicantPortalUserMetadata } from '@/lib/publicRoutes';
-import { createApplicantSupportReference } from '@/lib/applicantVerification';
+import {
+  createApplicantSupportReference,
+  parseApplicantVerificationResponse,
+  type ApplicantVerificationRequestResult,
+} from '@/lib/applicantVerification';
 import { reportPortalError } from '@/lib/portalErrorReporting';
 
 export interface ApplicantProfile {
@@ -33,8 +37,8 @@ export interface ApplicantProfile {
   gender: string | null;
   marital_status: string | null;
   blood_group: string | null;
-  work_experience: any[] | null;
-  education: any[] | null;
+  work_experience: unknown[] | null;
+  education: unknown[] | null;
   skills: string[] | null;
   notification_prefs: Record<string, boolean> | null;
   documents: unknown[] | null;
@@ -58,10 +62,10 @@ interface ApplicantAuthContextType {
   signUp: (email: string, password: string, fullName: string, postAuthRedirect?: string) => Promise<{ error: Error | null; sessionCreated: boolean }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
-  resendVerification: () => Promise<{ error: Error | null }>;
+  resendVerification: () => Promise<{ error: Error | null; result: ApplicantVerificationRequestResult | null }>;
   ensureProfile: () => Promise<void>;
   retryProfile: () => Promise<void>;
-  updateProfile: (updates: Record<string, any>) => Promise<{ error: Error | null; skippedFields?: string[] }>;
+  updateProfile: (updates: Record<string, unknown>) => Promise<{ error: Error | null; skippedFields?: string[] }>;
 }
 
 const ApplicantAuthContext = createContext<ApplicantAuthContextType | undefined>(undefined);
@@ -362,15 +366,18 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
   };
 
   const resendVerification = async () => {
-    if (!user?.email) return { error: new Error('No email address is available for this account') };
+    if (!user?.email) {
+      return { error: new Error('No email address is available for this account'), result: null };
+    }
 
     try {
-      const { error } = await supabase.functions.invoke('applicant-email-verification', {
+      const { data, error } = await supabase.functions.invoke('applicant-email-verification', {
         body: { action: 'resend' },
       });
-      return { error: error as Error | null };
+      if (error) return { error: error as Error, result: null };
+      return { error: null, result: parseApplicantVerificationResponse(data) };
     } catch (error) {
-      return { error: error as Error };
+      return { error: error as Error, result: null };
     }
   };
 
@@ -389,7 +396,7 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
     await loadProfileForUser(user);
   };
 
-  const updateProfile = async (updates: Record<string, any>) => {
+  const updateProfile = async (updates: Record<string, unknown>) => {
     if (!user) {
       return { error: new Error('Not authenticated') };
     }
@@ -415,6 +422,8 @@ export function ApplicantAuthProvider({ children }: { children: ReactNode }) {
       'skills',
       'notification_prefs',
       'documents',
+      'sensitive_data_consent_at',
+      'sensitive_data_consent_source',
     ];
     for (const key of allowedFields) {
       if (updates[key] !== undefined) {
