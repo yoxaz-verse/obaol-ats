@@ -96,9 +96,17 @@ export function ApplicantProfileModal({ open, onOpenChange, focusMissingOnOpen =
   const [linkedinFromResume, setLinkedinFromResume] = useState(false);
   const parseGenerationRef = useRef(0);
   const [parsingFileName, setParsingFileName] = useState('');
+  const [formHydratedForOpen, setFormHydratedForOpen] = useState(false);
+  const hasAutoFocusedMissingRef = useRef(false);
 
   useEffect(() => {
-    if (profile && open) {
+    if (!open) {
+      setFormHydratedForOpen(false);
+      hasAutoFocusedMissingRef.current = false;
+      return;
+    }
+
+    if (profile) {
       const invalidFullName = profile.full_name?.includes('@');
       const split = invalidFullName
         ? { first_name: '', middle_name: profile.middle_name || '', last_name: '' }
@@ -131,6 +139,8 @@ export function ApplicantProfileModal({ open, onOpenChange, focusMissingOnOpen =
       setWorkExperience(parseWorkExperience(profile.work_experience));
       setEducation(parseEducation(profile.education));
     }
+
+    setFormHydratedForOpen(true);
   }, [profile, open]);
 
   useEffect(() => {
@@ -161,22 +171,30 @@ export function ApplicantProfileModal({ open, onOpenChange, focusMissingOnOpen =
     sensitive_data_consent_at: profile?.sensitive_data_consent_at || (sensitiveDataConsent ? 'pending' : null),
   }), [education, profile, profileForm, sensitiveDataConsent, workExperience]);
 
-  useEffect(() => {
-    if (!open || !focusMissingOnOpen || applicationReadiness.missingItems.length === 0) return;
-    const fieldId = applicationReadiness.missingItems[0].fieldId;
-    const frame = window.requestAnimationFrame(() => {
-      const field = document.getElementById(fieldId);
-      field?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      field?.focus({ preventScroll: true });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [applicationReadiness.missingItems, focusMissingOnOpen, open]);
-
   const focusRequirement = (fieldId: string) => {
     const field = document.getElementById(fieldId);
     field?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     field?.focus({ preventScroll: true });
   };
+
+  useEffect(() => {
+    if (
+      !open ||
+      !focusMissingOnOpen ||
+      !formHydratedForOpen ||
+      hasAutoFocusedMissingRef.current ||
+      applicationReadiness.missingItems.length === 0
+    ) {
+      return;
+    }
+
+    const fieldId = applicationReadiness.missingItems[0].fieldId;
+    const frame = window.requestAnimationFrame(() => {
+      hasAutoFocusedMissingRef.current = true;
+      focusRequirement(fieldId);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [applicationReadiness.missingItems, focusMissingOnOpen, formHydratedForOpen, open]);
 
   const handleResumeUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
